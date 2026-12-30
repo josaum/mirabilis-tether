@@ -25,6 +25,9 @@ jobs:
           bash -n scripts/install.sh
           bash -n scripts/build-release.sh
 
+      - name: Verified constants match the Lean spec
+        run: make verify-constants
+
       - name: Python and JS syntax
         run: |
           python3 -m py_compile web/serve.py
@@ -69,3 +72,8 @@ jobs:
           out=$(lean --run proofs/TetherOptimizeSpec.lean)
           echo "$out" | tail -25
           echo "$out" | grep -q "kernel-verified"
+          # The banner above is an unconditional print; actually gate on the
+          # per-theorem `#print axioms` audit: fail if any theorem gained a dep.
+          if echo "$out" | grep -q "depends on axioms"; then
+            echo "::error::a theorem now depends on an axiom"; exit 1
+          fi

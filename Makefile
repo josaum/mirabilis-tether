@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 VERSION := 1.1.7
 
-.PHONY: all build install uninstall verify verify-lean test doctor pkg web clean
+.PHONY: all build install uninstall verify verify-lean verify-constants test doctor pkg web clean
 
 all: build pkg
 
@@ -23,6 +23,9 @@ verify:
 
 verify-lean:
 	./bin/tether-optimize verify-lean
+
+verify-constants:
+	./scripts/gen-constants.sh --check
 
 test:
 	./bin/tether-optimize test

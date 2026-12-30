@@ -29,6 +29,7 @@ cp -R "${REPO_ROOT}/scripts/"* "${PKG_ROOT}/usr/local/share/tether-optimize/scri
 cp -R "${REPO_ROOT}/web/"* "${PKG_ROOT}/usr/local/share/tether-optimize/web/"
 cp -R "${REPO_ROOT}/config/watchlist.conf" "${PKG_ROOT}/usr/local/share/tether-optimize/config/"
 cp -R "${REPO_ROOT}/config/peers.example.lua" "${PKG_ROOT}/usr/local/share/tether-optimize/config/"
+cp -R "${REPO_ROOT}/config/topology.conf.example" "${PKG_ROOT}/usr/local/share/tether-optimize/config/"
 [[ -d "${REPO_ROOT}/paper" ]] && cp -R "${REPO_ROOT}/paper/"* "${PKG_ROOT}/usr/local/share/tether-optimize/paper/"
 [[ -f "${REPO_ROOT}/README.md" ]] && cp "${REPO_ROOT}/README.md" "${PKG_ROOT}/usr/local/share/tether-optimize/README.md"
 [[ -f "${REPO_ROOT}/Makefile" ]] && cp "${REPO_ROOT}/Makefile" "${PKG_ROOT}/usr/local/share/tether-optimize/Makefile"
@@ -65,7 +66,12 @@ pkgbuild \
 #     APPLE_INSTALLER_IDENTITY ("Developer ID Installer: …"), APPLE_ID, and an
 #     app-specific password in APPLE_APP_SPECIFIC_PASSWORD.
 if [[ -n "${APPLE_DEVELOPER_IDENTITY:-}" && -n "${APPLE_INSTALLER_IDENTITY:-}" ]]; then
-  APP_PATH="${PKG_ROOT}/Users/${TARGET_USER:-josaum}/Applications/TetherMenubar.app"
+  : "${TARGET_USER:=$(stat -f%Su /dev/console 2>/dev/null || true)}"
+  if [[ -z "${TARGET_USER}" || "${TARGET_USER}" == "root" ]]; then
+    echo "build-release: set TARGET_USER to the install account for menu bar signing" >&2
+    exit 1
+  fi
+  APP_PATH="${PKG_ROOT}/Users/${TARGET_USER}/Applications/TetherMenubar.app"
   if [[ -d "$APP_PATH" ]]; then
     codesign --force --deep --options runtime --timestamp \
       --sign "${APPLE_DEVELOPER_IDENTITY}" "$APP_PATH" >/dev/null

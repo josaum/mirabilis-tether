@@ -1,0 +1,40 @@
+# tether-optimize — site-local topology overrides (EXAMPLE)
+#
+# Copy to ~/.config/tether-optimize/topology.local.conf and edit. The engine
+# PARSES this file (it never sources it) and accepts only the whitelisted keys
+# below, validating every value — so it is safe even though the engine runs as
+# root. Unknown keys and malformed values are ignored.
+#
+#   mkdir -p ~/.config/tether-optimize
+#   cp config/topology.conf.example ~/.config/tether-optimize/topology.local.conf
+#
+# KEY=VALUE, one per line. '#' comments and blank lines are ignored.
+
+# Companion LaunchDaemons to health-check in `tether-optimize test`
+# (space-separated labels; each must match [A-Za-z0-9][A-Za-z0-9._-]*).
+# Empty by default, so the suite is portable and never fails on a machine that
+# does not run these. The author's own install uses:
+#   COMPANION_DAEMONS=com.sounio.tether-share com.getjai.macstudio-cellular
+COMPANION_DAEMONS=
+
+# Optional PF-share helper binary (absolute path). When set and executable, the
+# test suite asserts it preserves the com.apple/tether_optimize anchor on reload.
+# The author's own install uses:
+#   SHARE_HELPER_BIN=/usr/local/bin/sounio-tether-share
+SHARE_HELPER_BIN=
+
+# --- Interface topology --------------------------------------------------------
+# The apply/restore logic acts on the *detected* device, so overriding detection
+# here generalizes the tool to machines with different interface names. Each
+# value is a space-separated list of interface names (lowercase letters + digits,
+# e.g. en5). Defaults shown are this host's reference names.
+#
+# USB Personal Hotspot NICs (iPhone/iPad/Android USB tether):
+#   USB_HOTSPOT_IFACES=en7 en17
+# Interfaces that must NEVER be treated as a hotspot (Wi-Fi, LAN, docks, dongles):
+#   PROTECTED_IFACES=en0 en8 en9 en12 en13 en22
+# The wired Home / LAN-share NIC:
+#   HOME_LAN_IFACE=en9
+USB_HOTSPOT_IFACES=en7 en17
+PROTECTED_IFACES=en0 en8 en9 en12 en13 en22
+HOME_LAN_IFACE=en9

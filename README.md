@@ -10,7 +10,7 @@
 
 **Mirabilis-Tether** (`tether-optimize`) is an event-driven macOS kernel optimization product and native Menu Bar suite that eliminates cellular baseband bufferbloat, Wi-Fi `awdl0` channel-hopping stutters, GTP-U/CLAT46 packet fragmentation, and background sync saturation when tethered to an iPhone, iPad, or Android Personal Hotspot (over Wi-Fi `en0` or USB `en7`/`en17`), while automatically restoring unshaped PPPoE-safe Gigabit Home Wi-Fi/LAN settings on disconnect.
 
-Every control law, state transition, packet-size bound, and statistical estimator is machine-verified in **110 zero-axiom constructive Lean 4 theorems** ([`proofs/TetherOptimizeSpec.lean`](proofs/TetherOptimizeSpec.lean)), documented in the accompanying research paper ([**PDF**](paper/mirabilis_tether.pdf) | [**Markdown**](paper/MIRABILIS_TETHER_PAPER.md) | [**LaTeX**](paper/mirabilis_tether.tex)), and continuously validated by **84 live system & unit assertions** (`tether-optimize test`).
+The control laws, state machine, packet-size bounds, and statistical estimators are formally specified as an **axiom-free Lean 4 model** and discharged by **110 zero-axiom constructive theorems** ([`proofs/TetherOptimizeSpec.lean`](proofs/TetherOptimizeSpec.lean)), documented in the accompanying paper ([**PDF**](paper/mirabilis_tether.pdf) | [**Markdown**](paper/MIRABILIS_TETHER_PAPER.md) | [**LaTeX**](paper/mirabilis_tether.tex)). The proofs establish properties of that model and of the exact numeric constants it fixes; they are **not** a proof that the shell engine implements the model. The gap is partly closed mechanically: the engine's verified packet-size constants (MTU/MSS) *are* the Lean numerals, checked in CI (`make verify-constants`), and runtime behavior is continuously exercised by **84 live system & unit assertions** (`tether-optimize test`). See [§6 Scope of verification](#scope-of-verification) for exactly what is and isn't guaranteed.
 
 ---
 
@@ -23,7 +23,7 @@ When a Mac tethers to an iPhone, iPad, or Android phone, six compounding OS and 
    - *Fix*: Clamps socket buffers, enables L4S + FQ-CoDel ECN (`net.inet.tcp.l4s=1`), reserves an 80% proportional Fast-Lane (`dnctl` Pipes `#10`/`#11`) for interactive traffic (`ICMP`, `DNS`, `SSH`, `NTP`, `DoT`, `WireGuard`), and shapes bulk queues (`Pipes #12`/`#13`) via **Pontryagin's Maximum Principle** around target queue delay $\tau_0 = 20\text{ ms}$ (**Theorems 9, 101–105**).
 2. **Self-Inflicted Download Throttling During Heavy Uploads (Symmetric Ping Blindness)**:
    - *Pathology*: Standard autorate controllers measure symmetric Echo RTT (`Type 8/0`). When a cloud backup or `git push` saturates the 5G/LTE uplink, symmetric RTT rises and the controller mistakenly slashes the *download* pipe by 50–80%.
-   - *Fix*: Uses parallel BSD `SOCK_DGRAM` `IPPROTO_ICMP` **RFC 792 Type 13/14 Timestamp probes** across a 3-reflector quorum (`9.9.9.9`, `149.112.112.112`, `1.1.7.1`) to cancel arbitrary host-reflector clock offset $\theta \in \mathbb{Z}$ and isolate directional queueing delays $(\Delta q_\uparrow, \Delta q_\downarrow)$ (**Theorems 106 & 107**).
+   - *Fix*: Uses parallel BSD `SOCK_DGRAM` `IPPROTO_ICMP` **RFC 792 Type 13/14 Timestamp probes** across a 3-reflector quorum (`9.9.9.9`, `149.112.112.112`, `1.1.1.1`) to cancel arbitrary host-reflector clock offset $\theta \in \mathbb{Z}$ and isolate directional queueing delays $(\Delta q_\uparrow, \Delta q_\downarrow)$ (**Theorems 106 & 107**).
 3. **Multi-Second Lag on Abrupt Cellular Fades (`5,500 ms` AIMD Decay vs `500 ms` 1-Step Capture)**:
    - *Pathology*: When stepping into an elevator or cellular shadow (e.g., capacity drops from `100 Mbps` to `12 Mbps`), multiplicative decrease (`×0.8` per step) takes **11 control cycles (`5.5 seconds`)** to catch up, causing massive packet loss.
    - *Fix*: Computes the **Revealed-Capacity Costate** $\lambda_{\text{cap}}(W, \hat{r}) = \lfloor W/(\hat{r}+1)\rfloor + 1$ from zero-fork 64-bit `NET_RT_IFLIST2` kernel byte counters, snapping $u^\star(\lambda)$ to the true bottleneck $\hat{r} = 12\text{ Mbps}$ in **a single `500 ms` step** (**Theorem 108**).
@@ -93,7 +93,7 @@ Read the before/after `RTT p95` under load. Full procedure in
 | Layer | Component | Mechanism & Formal Guarantee |
 | :--- | :--- | :--- |
 | **1. Event-Driven XNU Reactor** | [`src/tether-events.swift`](src/tether-events.swift) | `AF_ROUTE` raw kernel socket + `kqueue` (`EVFILT_VNODE`, `EVFILT_TIMER`, `EVFILT_PROC`) + zero-fork 64-bit `NET_RT_IFLIST2` byte counters. `0` radio probes in idle (`<16 KB/s`, `3000 ms` sleep); `500 ms` fast control under load (**Theorem 110**). |
-| **2. Clock-Offset-Cancelled OWD Quorum** | [`src/tether-events.swift`](src/tether-events.swift) | Parallel BSD `SOCK_DGRAM` `IPPROTO_ICMP` 3-reflector quorum (`9.9.9.9` & `149.112.112.112` RFC 792 Type 13/14 Timestamp + `1.1.7.1` Type 8/0 Echo). Cancels arbitrary host-reflector clock offset $\theta \in \mathbb{Z}$ (**Theorem 106**) and rejects single-reflector glitches via Birkhoff distributive `median3` (**Theorem 107**). |
+| **2. Clock-Offset-Cancelled OWD Quorum** | [`src/tether-events.swift`](src/tether-events.swift) | Parallel BSD `SOCK_DGRAM` `IPPROTO_ICMP` 3-reflector quorum (`9.9.9.9` & `149.112.112.112` RFC 792 Type 13/14 Timestamp + `1.1.1.1` Type 8/0 Echo). Cancels arbitrary host-reflector clock offset $\theta \in \mathbb{Z}$ (**Theorem 106**) and rejects single-reflector glitches via Birkhoff distributive `median3` (**Theorem 107**). |
 | **3. Taleb Fat-Tail Estimation** | [`bin/tether-optimize`](bin/tether-optimize) | Models Pareto/Lomax tail index $\widehat{\alpha}_{\text{MLE}} \sim \text{InvGamma}(n, n\alpha)$, applies exact $\frac{n-1}{n}$ small-sample debiasing $\widehat{\alpha}_0 = \frac{n-1}{S_n}$, and computes the Cirillo–Taleb Shadow Mean across $\alpha \le 1$ (**Theorems 96–100**). |
 | **4. Pontryagin Hamiltonian Control** | [`bin/tether-optimize`](bin/tether-optimize) | Maximizes the discrete Kelly–Pontryagin Hamiltonian $\mathcal{H}(q, u, -\lambda) = U_W(u) + \lambda(u_{\max} - u)$ via Galois floor-division duality $u^\star(\lambda) = \operatorname{clamp}_{[u_{\min}, u_{\max}]}(\lfloor W/\lambda \rfloor)$ (**Theorems 101–105**) with 1-step revealed-capacity fade capture $\lambda_{\text{cap}}(W, \hat{r}) = \lfloor W/(\hat{r}+1)\rfloor + 1$ (**Theorem 108**). |
 | **5. Dual PF Scrub & BDP-Isochronous GRED** | [`bin/tether-optimize`](bin/tether-optimize) | Enforces outer MSS (`1380 B` Hotspot / `1452 B` Home IPv4 / `1432 B` Home IPv6), inner VPN `utun*` MSS (`1220 B` Hotspot / `1332 B` Home), and rate-adaptive CoDel/GRED dummynet queues (**Theorems 13–28, 93, 109**). |
@@ -200,7 +200,19 @@ tether-optimize verify          # Run all 110 Lean 4 proofs + 84 live system ass
 
 ## 6. Verification & Reproducibility
 
-To independently verify the entire mathematical specification and live kernel invariants without consulting the author:
+### Scope of verification
+
+Being precise about what the "110 theorems, 0 axioms" badge does and does not mean:
+
+- **What is proven.** `proofs/TetherOptimizeSpec.lean` is a self-contained Lean 4 *model* of the design (no Mathlib, no external imports). It has **zero `sorry`/`admit`/`axiom` declarations**, and each of the 110 theorems carries a `#print axioms` directive for which Lean reports *"does not depend on any axioms"* — not even `Classical.choice`, `propext`, or `Quot.sound` (CI now fails if that ever changes). The theorems fall into three honest tiers:
+  1. *Exhaustive enumeration lemmas* over the finite interface/port/flow taxonomies (e.g. "protected ports are disjoint from hotspot candidates") — proved by case analysis. These verify the hand-written classification tables are internally consistent.
+  2. *Arithmetic bounds* on the fixed packet-size constants (e.g. a `1380 B` MSS never fragments the `1450 B` cellular RA-MTU while the default `1460 B` does).
+  3. The *substantive core*: the configuration **state machine** — `step`/`restoreState` preserve structural invariants, over arbitrary-length observation traces (induction), plus the AWDL/overlay/MSS guards.
+- **What is _not_ proven.** There is **no extraction or refinement proof** linking the Lean model to `bin/tether-optimize`, `src/*.swift`, or `wireshark/tether_optimize.lua`. The proofs do not establish that the shell engine faithfully implements the modelled state machine. Treat the Lean layer as a verified *specification*, not a verified *implementation*.
+- **What _is_ mechanically bound.** The engine's packet-size constants (MTU/MSS) are generated from the Lean numerals by [`scripts/gen-constants.sh`](scripts/gen-constants.sh) and enforced in CI via `make verify-constants`: if an engine value drifts from the value a theorem reasons about, CI fails. This binds the *constants* tier (1) to the running code.
+- **Known gap.** The Swift menu bar, the web workbench, and the Lua dissector currently repeat the same MTU/MSS numerals for display/analysis; those copies are **not yet** bound by `verify-constants`. Extending the generated-constants mechanism to them is the obvious next step.
+
+To independently verify the mathematical specification and live kernel invariants without consulting the author:
 
 1. **Formal Proof Check (`0` axioms, `0` external imports)**:
    ```bash
@@ -221,7 +233,17 @@ To independently verify the entire mathematical specification and live kernel in
    ```bash
    tether-optimize test
    ```
-   Expected output: `✓ 84/84 live system & unit assertions passed (0 failed)`
+   Expected output: `✓ 84/84 live system & unit assertions passed (0 failed)` on a fully
+   installed host. The count is environment-dependent — an uninstalled checkout runs the
+   reachable subset — and the suite now completes on any machine (it previously aborted
+   under `set -euo pipefail` on hosts without the author's companion LaunchDaemons). Those
+   site-local checks are optional and configured in `~/.config/tether-optimize/topology.local.conf`
+   (see [`config/topology.conf.example`](config/topology.conf.example)). Interface names
+   default to this host's reference values (`en0`/`en7`/`en17`/`en9`) but are overridable
+   there (`USB_HOTSPOT_IFACES`, `PROTECTED_IFACES`, `HOME_LAN_IFACE`): detection honors the
+   overrides and apply/restore act on the detected device, so the tool runs on hosts with
+   different interface names. The Lean `PortId` taxonomy models the reference names only;
+   user overrides are not modelled by the proofs.
 
 4. **Distributable Package Build**:
    ```bash
