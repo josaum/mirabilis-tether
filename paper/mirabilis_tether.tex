@@ -31,7 +31,7 @@
 \author{\textbf{Dionisio Chiuratto Agourakis} \\
 \texttt{dionisio.ca@gmail.com} $\cdot$ ORCID: \href{https://orcid.org/0009-0000-4863-9143}{\texttt{0009-0000-4863-9143}} \\
 DOI: \href{https://doi.org/10.5281/zenodo.24100456}{\texttt{10.5281/zenodo.24100456}} $\cdot$ \href{https://github.com/josaum/mirabilis-tether}{\texttt{github.com/josaum/mirabilis-tether}}}
-\date{November 2026 --- Version 1.0.0}
+\date{December 2026 --- Version 1.1.7}
 
 \begin{document}
 \maketitle
@@ -39,8 +39,11 @@ DOI: \href{https://doi.org/10.5281/zenodo.24100456}{\texttt{10.5281/zenodo.24100
 \begin{abstract}
 When a desktop or laptop operating system tethers to a smartphone Personal Hotspot (5G/LTE over Wi-Fi or USB), six interacting systems pathologies degrade interactive latency: (1) multi-megabyte host TCP socket buffers saturate un-managed smartphone baseband queues, inducing 450--1,200+~ms bufferbloat stalls; (2) symmetric ICMP Echo RTT controllers conflate uplink and downlink congestion, falsely throttling download capacity during heavy uploads; (3) fixed-step multiplicative-decrease (AIMD) controllers require 5--6 seconds to track abrupt cellular fades; (4) naive Gaussian or plug-in Pareto estimators underestimate heavy-tailed 5G/LTE scheduling spikes due to finite-sample Maximum Likelihood bias; (5) periodic Apple Wireless Direct Link (\texttt{awdl0}) social-channel scans induce 120~ms Wi-Fi radio stutters; and (6) cascading GTP-U, RFC~7335 CLAT46 (\texttt{464XLAT}), and overlay VPN (\texttt{utun*}) headers trigger silent Path MTU blackholes.
 
-We present \textbf{Mirabilis-Tether} (\texttt{tether-optimize}), a zero-dependency macOS/XNU kernel optimization engine and native menu bar suite whose entire mathematical and state-transition specification is machine-checked in \textbf{110 zero-axiom constructive Lean~4 theorems} (\texttt{TetherOptimizeSpec.lean}, 4,099 lines, zero external imports) and validated at runtime by \textbf{72 live system assertions}. Our mathematical framework unifies: (i) \emph{Mirabilis Abbreviatio}, an exact small-sample debiasing of the Hill--Taleb Pareto tail estimator $\widehat{\alpha}_{\mathrm{MLE}} \sim \mathrm{InvGamma}(n, n\alpha)$ paired with the Cirillo--Taleb compact-support Shadow Mean; (ii) a discrete formulation of \textbf{Pontryagin's Maximum Principle} over logarithmic Kelly utility solved in $O(1)$ integer arithmetic via the floor-division Galois connection; (iii) a \textbf{Revealed-Capacity Costate Dual} driven by 64-bit \texttt{NET\_RT\_IFLIST2} kernel counters that captures abrupt $100 \to 12$~Mbps cellular fades in a single 500~ms step ($11\times$ faster than AIMD); and (iv) a parallel 3-reflector BSD \texttt{IPPROTO\_ICMP} \textbf{RFC~792 Type~13/14 One-Way Delay quorum} that algebraically cancels arbitrary host-reflector clock offsets $\theta \in \mathbb{Z}$ while rejecting single-reflector spikes via Birkhoff's distributive median. Live evaluation on Apple Silicon (M1) demonstrates a $697\times$ counter-sensing speedup ($7.8~\mu\text{s}$ vs.\ $5.41~\text{ms}$), $0.0\%$ standby CPU overhead, exact wire-level $\theta$-cancellation, and zero packet fragmentation or retransmissions.
+We present \textbf{Mirabilis-Tether} (\texttt{tether-optimize}), a zero-dependency macOS/XNU kernel optimization engine and native menu bar suite whose mathematical and state-transition design is specified and machine-checked in \textbf{110 zero-axiom constructive Lean~4 theorems} (\texttt{TetherOptimizeSpec.lean}, 4,099 lines, zero external imports) --- an axiom-free Lean \emph{model} of the design, not a proof that the shell engine implements it (see \S\ref{sec:scope}) --- and whose runtime behavior is exercised by \textbf{84 live system assertions}. Our mathematical framework unifies: (i) \emph{Mirabilis Abbreviatio}, an exact small-sample debiasing of the Hill--Taleb Pareto tail estimator $\widehat{\alpha}_{\mathrm{MLE}} \sim \mathrm{InvGamma}(n, n\alpha)$ paired with the Cirillo--Taleb compact-support Shadow Mean; (ii) a discrete formulation of \textbf{Pontryagin's Maximum Principle} over logarithmic Kelly utility solved in $O(1)$ integer arithmetic via the floor-division Galois connection; (iii) a \textbf{Revealed-Capacity Costate Dual} driven by 64-bit \texttt{NET\_RT\_IFLIST2} kernel counters that captures abrupt $100 \to 12$~Mbps cellular fades in a single 500~ms step ($11\times$ faster than AIMD); and (iv) a parallel 3-reflector BSD \texttt{IPPROTO\_ICMP} \textbf{RFC~792 Type~13/14 One-Way Delay quorum} that algebraically cancels arbitrary host-reflector clock offsets $\theta \in \mathbb{Z}$ while rejecting single-reflector spikes via Birkhoff's distributive median. Live evaluation on Apple Silicon (M1) demonstrates a $697\times$ counter-sensing speedup ($7.8~\mu\text{s}$ vs.\ $5.41~\text{ms}$), $0.0\%$ standby CPU overhead, exact wire-level $\theta$-cancellation, and zero packet fragmentation or retransmissions.
 \end{abstract}
+
+\section{Scope of Verification}\label{sec:scope}
+We state precisely what the formal layer does and does not establish, so the ``110 theorems, 0 axioms'' claim is not over-read. \textbf{What is proven:} \texttt{TetherOptimizeSpec.lean} is a self-contained Lean~4 \emph{model} of the design (no Mathlib, no external imports) with zero \texttt{sorry}/\texttt{admit}/\texttt{axiom} declarations; each of the 110 theorems carries a \texttt{\#print axioms} directive for which Lean reports ``does not depend on any axioms'' (not \texttt{Classical.choice}, \texttt{propext}, or \texttt{Quot.sound}). The theorems divide into exhaustive enumeration lemmas over the finite interface/port/flow taxonomies, arithmetic bounds on the fixed packet-size constants, and the substantive core: the configuration state machine, whose structural invariants are preserved by \texttt{step}/\texttt{restoreState} over arbitrary-length observation traces. \textbf{What is \emph{not} proven:} there is no extraction or refinement proof linking the Lean model to the shell engine (\texttt{bin/tether-optimize}), the Swift menu bar, or the Wireshark dissector; the results are properties of the \emph{specification}, not a proof that the implementation realizes it. \textbf{What is mechanically bound:} the engine's packet-size constants (MTU/MSS) are generated from the Lean numerals and checked in CI (\texttt{make verify-constants}), so the constant tier cannot silently drift from the running code, and runtime behavior is exercised by 84 live system assertions. The Lean \texttt{PortId} taxonomy models the reference interface names (\texttt{en0}/\texttt{en7}/\texttt{en17}/\texttt{en9}); operator overrides of those names lie outside the modelled set.
 
 \section{Introduction}
 
@@ -56,7 +59,7 @@ Specifically, six structural mismatches arise between the host networking stack 
   \item \textbf{Cascading Encapsulation Blackholes}: Carrier GTP-U tunnels and RFC~7335 CLAT46 (\texttt{464XLAT}) IPv4-over-IPv6 translation reduce effective path MTU to $1420\text{--}1450\text{ B}$. When combined with overlay VPNs (Tailscale/WireGuard \texttt{utun*} adding $80\text{ B}$), un-scrubbed TCP segments suffer silent fragmentation drops.
 \end{enumerate}
 
-\textbf{Contributions.} In this paper, we describe the mathematical theory, XNU systems implementation, and formal verification of \textbf{Mirabilis-Tether} (\texttt{tether-optimize} v1.0.0):
+\textbf{Contributions.} In this paper, we describe the mathematical theory, XNU systems implementation, and formal verification of \textbf{Mirabilis-Tether} (\texttt{tether-optimize} v1.1.7):
 \begin{itemize}[leftmargin=2em]
   \item \textbf{Constructive Formal Verification (Section~\ref{sec:lattice})}: We formalize the complete specification in pure constructive Lean~4 (\texttt{TetherOptimizeSpec.lean}) with \textbf{zero external imports and zero axioms} (\texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound} are completely absent), proving 110 machine-checked theorems.
   \item \textbf{\emph{Mirabilis Abbreviatio} \& Inverse-Gamma Debiasing (Section~\ref{sec:taleb})}: Following Taleb's statistical program on fat tails, we prove the exact small-sample bias identity of the Inverse-Gamma Hill MLE, derive the Minimum Variance Unbiased Estimator $\widehat{\alpha}_0 = \frac{n-1}{S_n}$, and integrate the Cirillo--Taleb compact-support Shadow Mean into the optimal control loop.
@@ -265,7 +268,7 @@ preserving $2 \le \mathrm{min\_th}(r) < \mathrm{max\_th}(r) < \mathrm{slots}(r) 
 \section{XNU Systems Implementation \& Empirical Evaluation}
 \label{sec:eval}
 
-We evaluated \textbf{Mirabilis-Tether} v1.0.0 on an Apple M1 Mac running macOS 26.5.2 (XNU kernel), Lean~4.35.0, and Wireshark 4.6 (\texttt{dumpcap}/\texttt{tshark}).
+We evaluated \textbf{Mirabilis-Tether} v1.1.7 on an Apple M1 Mac running macOS 26.5.2 (XNU kernel), Lean~4.35.0, and Wireshark 4.6 (\texttt{dumpcap}/\texttt{tshark}).
 
 \begin{table}[htbp]
 \centering
@@ -275,7 +278,7 @@ We evaluated \textbf{Mirabilis-Tether} v1.0.0 on an Apple M1 Mac running macOS 2
 \small
 \begin{tabular}{@{}llll@{}}
 \toprule
-\textbf{Subsystem / Metric} & \textbf{Baseline / Legacy} & \textbf{Mirabilis-Tether v1.0.0} & \textbf{Measured Gain / Verification} \\
+\textbf{Subsystem / Metric} & \textbf{Baseline / Legacy} & \textbf{Mirabilis-Tether v1.1.7} & \textbf{Measured Gain / Verification} \\
 \midrule
 64-bit Byte Counter Read & \texttt{netstat -ibn} ($5.41\text{ ms}$) & \texttt{sysctl(NET\_RT\_IFLIST2)} & $\mathbf{7.8~\mu\text{s}}$ ($\mathbf{697\times}$ speedup, $0$ forks) \\
 Reactor Idle CPU \& RSS & Shell loop ($0.4\%$ CPU) & \texttt{tether-events} (\texttt{kqueue}) & $\mathbf{0.0\%}$ CPU, $\mathbf{2.64\text{ MB}}$ RSS, $0$ idle pings \\
@@ -284,7 +287,7 @@ RFC~792 OWD $\theta$-Cancel & Raw $\tilde{d}_\uparrow = +1567\text{ ms}$ & $\til
 4s Wire Audit ($791$ pkts) & Unchecked L3/L4 framing & \texttt{dumpcap -s 128} + Lua & Max L3 $\mathbf{1480\text{ B}}$ ($\le 1492$), \texttt{frag=0}, \texttt{retrans=0} \\
 ACK Tail Risk ($n=19$) & Naive $\mathrm{VaR}_{99} = 137.8\text{ ms}$ & InvGamma $\widehat{\alpha}_0 = 1.22$ & Shadow $\mathbf{21.4\text{ ms}}$, $\mathrm{VaR}_{99}^\star = \mathbf{220.8\text{ ms}}$ ($+60.2\%$) \\
 Formal Spec Verification & $0$ proofs & \texttt{TetherOptimizeSpec.lean} & $\mathbf{110 / 110}$ theorems in $17.5\text{ s}$ ($\mathbf{0}$ axioms) \\
-Live System Self-Tests & Manual inspection & \texttt{tether-optimize test} & $\mathbf{72 / 72}$ assertions passed ($0$ failed) \\
+Live System Self-Tests & Manual inspection & \texttt{tether-optimize test} & $\mathbf{84 / 84}$ assertions passed ($0$ failed) \\
 \bottomrule
 \end{tabular}
 \end{table}

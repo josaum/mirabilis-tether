@@ -56,6 +56,20 @@ SHIPPED_FILES = [
     "proofs/TetherOptimizeSpec.lean",
 ]
 
+# Author-specific infrastructure names that must not reappear in shipped or build
+# files. The Lean spec is intentionally excluded: it models the author's
+# reference deployment, and renaming its identifiers would change the
+# `#print axioms` output the proof check depends on.
+AUTHOR_INFRA_PATTERNS = [
+    r"com\.sounio\.tether-share",
+    r"com\.getjai\.macstudio-cellular",
+    r"/usr/local/bin/sounio-tether-share",
+    r"(?i)macstudio-cellular",
+]
+AUTHOR_INFRA_FILES = [f for f in SHIPPED_FILES if f != "proofs/TetherOptimizeSpec.lean"] + [
+    "scripts/build-release.sh",
+]
+
 
 def run_emit(watchlist_path):
     env = dict(os.environ, TETHER_WATCHLIST=watchlist_path)
@@ -72,10 +86,28 @@ class ShippedFilesGuardTest(unittest.TestCase):
             path = os.path.join(ROOT, rel)
             with open(path, encoding="utf-8", errors="replace") as fh:
                 for lineno, line in enumerate(fh, 1):
+                    # Also match regex-escaped forms (e.g. 192\.168\.3\.1 inside a
+                    # grep pattern) by testing a backslash-stripped copy of the line.
+                    candidates = (line, line.replace("\\", ""))
                     for pattern in PERSONAL_PATTERNS:
-                        if re.search(pattern, line):
+                        if any(re.search(pattern, c) for c in candidates):
                             offenders.append(f"{rel}:{lineno}: {line.strip()[:90]}")
         self.assertEqual(offenders, [], "personal network data in shipped files:\n" + "\n".join(offenders))
+
+    def test_no_author_infra_names_in_shipped_or_build_files(self):
+        offenders = []
+        for rel in AUTHOR_INFRA_FILES:
+            path = os.path.join(ROOT, rel)
+            if not os.path.exists(path):
+                continue
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for lineno, line in enumerate(fh, 1):
+                    for pattern in AUTHOR_INFRA_PATTERNS:
+                        if re.search(pattern, line):
+                            offenders.append(f"{rel}:{lineno}: {line.strip()[:90]}")
+        self.assertEqual(
+            offenders, [], "author-specific infra names in shipped/build files:\n" + "\n".join(offenders)
+        )
 
     def test_local_overrides_are_gitignored(self):
         with open(os.path.join(ROOT, ".gitignore"), encoding="utf-8") as fh:

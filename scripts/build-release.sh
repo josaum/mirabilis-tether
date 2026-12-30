@@ -65,7 +65,12 @@ pkgbuild \
 #     APPLE_INSTALLER_IDENTITY ("Developer ID Installer: …"), APPLE_ID, and an
 #     app-specific password in APPLE_APP_SPECIFIC_PASSWORD.
 if [[ -n "${APPLE_DEVELOPER_IDENTITY:-}" && -n "${APPLE_INSTALLER_IDENTITY:-}" ]]; then
-  APP_PATH="${PKG_ROOT}/Users/${TARGET_USER:-josaum}/Applications/TetherMenubar.app"
+  : "${TARGET_USER:=$(stat -f%Su /dev/console 2>/dev/null || true)}"
+  if [[ -z "${TARGET_USER}" || "${TARGET_USER}" == "root" ]]; then
+    echo "build-release: set TARGET_USER to the install account for menu bar signing" >&2
+    exit 1
+  fi
+  APP_PATH="${PKG_ROOT}/Users/${TARGET_USER}/Applications/TetherMenubar.app"
   if [[ -d "$APP_PATH" ]]; then
     codesign --force --deep --options runtime --timestamp \
       --sign "${APPLE_DEVELOPER_IDENTITY}" "$APP_PATH" >/dev/null

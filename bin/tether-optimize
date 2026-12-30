@@ -31,13 +31,16 @@ WIFI_OFF=0
 SHAPE_ENABLED=1
 DOWN_MBPS=${TETHER_DOWN_MBPS:-25}
 UP_MBPS=${TETHER_UP_MBPS:-8}
-HOTSPOT_MTU=1420
-HOTSPOT_MSS=1380
-OVERLAY_MSS=1220
-HOME_WIFI_MTU=1492
-HOME_WIFI_MSS=1452
-HOME_WIFI_V6MSS=1432
-HOME_OVERLAY_MSS=1332
+# >>> GENERATED verified constants (scripts/gen-constants.sh from proofs/TetherOptimizeSpec.lean) >>>
+# Do NOT hand-edit: these ARE the Lean spec's numerals. Run 'make verify-constants'.
+HOTSPOT_MTU=1420         # Lean: hotspotInterfaceMtu
+HOTSPOT_MSS=1380         # Lean: hotspotClampedMss
+OVERLAY_MSS=1220         # Lean: overlayClampedMss
+HOME_WIFI_MTU=1492       # Lean: homeWifiMtu
+HOME_WIFI_MSS=1452       # Lean: homeWifiIpv4Mss
+HOME_WIFI_V6MSS=1432     # Lean: homeWifiIpv6Mss
+HOME_OVERLAY_MSS=1332    # Lean: homeOverlayMss
+# <<< GENERATED verified constants <<<
 TAILSCALE_DNS=""
 MODE=apply
 POLL_SECS=2
@@ -89,6 +92,20 @@ LAST_AUDIT_FILE="${USER_STATE_DIR}/last-audit.json"
 VERIFY_STATE_FILE="${USER_STATE_DIR}/verify.state"
 CONFIG_DIR="${TETHER_CONFIG_DIR:-${TETHER_USER_HOME}/.config/tether-optimize}"
 WATCHLIST_FILE="${TETHER_WATCHLIST:-${CONFIG_DIR}/watchlist.conf}"
+TOPOLOGY_FILE="${TETHER_TOPOLOGY:-${CONFIG_DIR}/topology.local.conf}"
+# Optional site-local companion LaunchDaemons to health-check in `test`
+# (space-separated labels). Empty by default so the suite is portable; the
+# author's own install lists its companions in the gitignored topology file.
+COMPANION_DAEMONS="${COMPANION_DAEMONS:-}"
+# Optional site-local PF-share helper binary to health-check in `test`; empty by
+# default. Set it in the topology file if you run such a helper.
+SHARE_HELPER_BIN="${SHARE_HELPER_BIN:-}"
+# Interface topology (overridable in topology.local.conf). Defaults are this
+# host's reference names; apply/restore act on the *detected* device, so
+# overriding detection here is what generalizes the tool to other machines.
+USB_HOTSPOT_IFACES="${USB_HOTSPOT_IFACES:-en7 en17}"   # USB Personal Hotspot NICs
+PROTECTED_IFACES="${PROTECTED_IFACES:-en0 en8 en9 en12 en13 en22}"  # never a hotspot
+HOME_LAN_IFACE="${HOME_LAN_IFACE:-en9}"                # wired Home/LAN-share NIC
 UI_SNAPSHOT_FILE="${STATE_DIR}/ui.snapshot"
 STATE_FILE="$UI_SNAPSHOT_FILE"
 OVERLAY_STATE_FILE="$UI_SNAPSHOT_FILE"
@@ -110,11 +127,24 @@ USER_PREFS_FILE="${TETHER_PREFS_FILE:-${TETHER_USER_HOME}/.tether-optimize.prefs
 DEFAULT_USER_PREFS_FILE="$USER_PREFS_FILE"
 LEAN_SPEC_FILE="${TETHER_LEAN_SPEC:-${SCRIPT_DIR}/TetherOptimizeSpec.lean}"
 [[ -f "$LEAN_SPEC_FILE" ]] || LEAN_SPEC_FILE="${SCRIPT_DIR}/../proofs/TetherOptimizeSpec.lean"
-LEAN_BIN="${TETHER_LEAN_BIN:-${TETHER_USER_HOME}/.elan/toolchains/leanprover--lean4---v4.35.0/bin/lean}"
+# Resolve the Lean binary: explicit override, then the pinned toolchain if it is
+# actually present (CI and the author's machine install exactly this one), then
+# whatever `lean` is on PATH. Previously this was ONLY the pinned path, so
+# `verify`/`verify-lean` failed on any machine lacking that exact elan toolchain.
+LEAN_BIN="${TETHER_LEAN_BIN:-}"
+if [[ -z "$LEAN_BIN" ]]; then
+  _pinned_lean="${TETHER_USER_HOME}/.elan/toolchains/leanprover--lean4---v4.35.0/bin/lean"
+  if [[ -x "$_pinned_lean" ]]; then
+    LEAN_BIN="$_pinned_lean"
+  else
+    LEAN_BIN="$(command -v lean 2>/dev/null || true)"
+    [[ -n "$LEAN_BIN" ]] || LEAN_BIN="$_pinned_lean"
+  fi
+fi
 MENUBAR_APP="${TETHER_MENUBAR_APP:-${TETHER_USER_HOME}/Applications/TetherMenubar.app}"
 MENUBAR_PLIST="${TETHER_MENUBAR_PLIST:-${TETHER_USER_HOME}/Library/LaunchAgents/com.josaum.tether-menubar.plist}"
 WEB_WORKBENCH_FILE="${TETHER_WEB_WORKBENCH:-${TETHER_USER_HOME}/tether-optimize/web/index.html}"
-DNS_SERVERS=(1.1.2.1 1.0.0.1 8.8.8.8 8.8.4.4)
+DNS_SERVERS=(1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4)
 
 PIPE_DOWN_FAST=10
 PIPE_UP_FAST=11
@@ -271,6 +301,40 @@ load_user_prefs() {
   done < "$USER_PREFS_FILE"
 }
 
+# Load site-local topology overrides. PARSED (never sourced) because this script
+# runs as root and the file lives under the user's config dir: sourcing it would
+# hand root code execution to anyone who can write it. Only whitelisted keys are
+# honored, and every value is validated before use. Mirrors load_user_prefs.
+load_topology_overrides() {
+  [[ -f "$TOPOLOGY_FILE" ]] || return 0
+  local key val tok ok
+  while IFS='=' read -r key val || [[ -n "${key:-}" ]]; do
+    [[ -z "$key" || "$key" == \#* ]] && continue
+    case "$key" in
+      COMPANION_DAEMONS)
+        ok=1
+        for tok in $val; do
+          [[ "$tok" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { ok=0; break; }
+        done
+        [[ "$ok" == 1 ]] && COMPANION_DAEMONS="$val"
+        ;;
+      SHARE_HELPER_BIN)
+        [[ "$val" =~ ^/[A-Za-z0-9._/-]+$ ]] && SHARE_HELPER_BIN="$val"
+        ;;
+      USB_HOTSPOT_IFACES|PROTECTED_IFACES)
+        ok=1
+        for tok in $val; do
+          [[ "$tok" =~ ^[a-z]+[0-9]+$ ]] || { ok=0; break; }
+        done
+        [[ "$ok" == 1 && -n "$val" ]] && { [[ "$key" == USB_HOTSPOT_IFACES ]] && USB_HOTSPOT_IFACES="$val" || PROTECTED_IFACES="$val"; }
+        ;;
+      HOME_LAN_IFACE)
+        [[ "$val" =~ ^[a-z]+[0-9]+$ ]] && HOME_LAN_IFACE="$val"
+        ;;
+    esac
+  done < "$TOPOLOGY_FILE"
+}
+
 save_user_prefs() {
   local override=${1:-auto}
   cat > "$USER_PREFS_FILE" <<EOF
@@ -287,6 +351,7 @@ EOF
 
 OVERRIDE_MODE=auto
 load_user_prefs
+load_topology_overrides
 
 TAIL_MLE_ARGS=()
 while [[ $# -gt 0 ]]; do
@@ -478,10 +543,8 @@ service_for_device() {
 is_usb_hotspot_device() {
   local target=$1 dev
   [[ -z "$target" ]] && return 1
-  case "$target" in
-    en7|en17) return 0 ;;
-    en0|en8|en9|en12|en13|en22) return 1 ;;
-  esac
+  case " $USB_HOTSPOT_IFACES " in *" $target "*) return 0 ;; esac
+  case " $PROTECTED_IFACES " in *" $target "*) return 1 ;; esac
   while IFS='|' read -r dev _ _; do
     [[ "$dev" == "$target" ]] && return 0
   done < <(list_usb_hotspot_ports)
@@ -502,9 +565,9 @@ home_uplink_info() {
     printf '%s|Wi-Fi\n' "$wdev"
     return 0
   fi
-  en9_up_ip=$(/sbin/ifconfig en9 2>/dev/null | awk '/inet / && $2 !~ /^(192\.168\.2\.|169\.254\.)/ { print $2; exit }')
+  en9_up_ip=$(/sbin/ifconfig "$HOME_LAN_IFACE" 2>/dev/null | awk '/inet / && $2 !~ /^(192\.168\.2\.|169\.254\.)/ { print $2; exit }')
   if [[ -n "${en9_up_ip:-}" ]]; then
-    svc=$(service_for_device "en9" || true)
+    svc=$(service_for_device "$HOME_LAN_IFACE" || true)
     [[ -n "$svc" ]] || svc="USB 10/100/1000 LAN"
     printf 'en9|%s\n' "$svc"
     return 0
@@ -1310,7 +1373,7 @@ sanitize_dead_system_proxies() {
   proxy_7890_listening && return 0
   local -a svcs=("Wi-Fi")
   local dev s spec get_flag set_flag label info
-  for dev in en7 en17 en9; do
+  for dev in $USB_HOTSPOT_IFACES $HOME_LAN_IFACE; do
     iface_exists "$dev" || continue
     s=$(service_for_device "$dev" || true)
     [[ -n "${s:-}" ]] && svcs+=("$s")
@@ -1522,11 +1585,11 @@ apply_core() {
 sanitize_en9_upstream_lan_guard() {
   is_root || return 0
   local en9_upstream_ip def_dev
-  en9_upstream_ip=$(/sbin/ifconfig en9 2>/dev/null | awk '/inet / && $2 !~ /^(192\.168\.2\.|169\.254\.)/ { print $2; exit }')
+  en9_upstream_ip=$(/sbin/ifconfig "$HOME_LAN_IFACE" 2>/dev/null | awk '/inet / && $2 !~ /^(192\.168\.2\.|169\.254\.)/ { print $2; exit }')
   def_dev=$(default_route_device || true)
-  if [[ -n "${en9_upstream_ip:-}" || "${def_dev:-}" == "en9" ]]; then
-    if /sbin/ifconfig en9 2>/dev/null | grep -q 'inet 192\.168\.2\.1 '; then
-      /sbin/ifconfig en9 inet 192.168.2.1 -alias 2>/dev/null || true
+  if [[ -n "${en9_upstream_ip:-}" || "${def_dev:-}" == "$HOME_LAN_IFACE" ]]; then
+    if /sbin/ifconfig "$HOME_LAN_IFACE" 2>/dev/null | grep -q 'inet 192\.168\.2\.1 '; then
+      /sbin/ifconfig "$HOME_LAN_IFACE" inet 192.168.2.1 -alias 2>/dev/null || true
       log "lan-guard: removed 192.168.2.1 sharing alias from en9 (en9 is active upstream LAN ${en9_upstream_ip:-default})"
     fi
     if /bin/launchctl print system/com.apple.bootpd >/dev/null 2>&1 || /usr/bin/pgrep -x bootpd >/dev/null 2>&1; then
@@ -1576,7 +1639,7 @@ restore_core() {
   # Standard Home Wi-Fi & Wired LAN (en9) optimization:
   #   • Primary service order: active home uplink first (or Wi-Fi) — idempotent, skips SCPreferences write if already #1
   #   • MTU 1492 on en0 and active home LAN uplink — idempotent, skips SIOCSIFMTU if already 1492 so en9 USB PHY never resets!
-  #   • Fast public DNS (1.1.2.1 / 1.0.0.1 / 8.8.8.8 / 8.8.4.4) + the discovered default gateway as fallback
+  #   • Fast public DNS (1.1.1.1 / 1.0.0.1 / 8.8.8.8 / 8.8.4.4) + the discovered default gateway as fallback
   set_airport_power_if_needed "$wdev" on || true
   if order_services_if_needed "$hsvc"; then
     sc_changed=1
@@ -1729,8 +1792,8 @@ status() {
       rtt=$(ping -c 2 -i 0.1 -t 1 172.20.10.1 2>/dev/null | awk -F'/' '/round-trip/{print $5 " ms"}' || true)
       [[ -n "$rtt" ]] && echo "gateway 172.20.10.1: $rtt avg RTT"
     else
-      rtt=$(ping -c 2 -i 0.1 -t 1 1.1.2.1 2>/dev/null | awk -F'/' '/round-trip/{print $5 " ms"}' || true)
-      [[ -n "$rtt" ]] && echo "cellular RTT (1.1.2.1): $rtt avg RTT"
+      rtt=$(ping -c 2 -i 0.1 -t 1 1.1.1.1 2>/dev/null | awk -F'/' '/round-trip/{print $5 " ms"}' || true)
+      [[ -n "$rtt" ]] && echo "cellular RTT (1.1.1.1): $rtt avg RTT"
     fi
   else
     local hip h_ifcfg
@@ -2591,9 +2654,9 @@ pcap_audit() {
   # so both IPv4 & IPv6 TCP SYN MSS clamps, Window Scale, and iRTT are verified in parallel
   (
     sleep 0.2
-    /sbin/ping -c 2 -W 400 1.1.2.1 >/dev/null 2>&1 &
-    /usr/bin/dig +tries=1 +time=1 @1.1.2.1 one.one.one.one A >/dev/null 2>&1 &
-    /usr/bin/curl -4 -sS --max-time 1.5 -I https://1.1.2.1 >/dev/null 2>&1 &
+    /sbin/ping -c 2 -W 400 1.1.1.1 >/dev/null 2>&1 &
+    /usr/bin/dig +tries=1 +time=1 @1.1.1.1 one.one.one.one A >/dev/null 2>&1 &
+    /usr/bin/curl -4 -sS --max-time 1.5 -I https://1.1.1.1 >/dev/null 2>&1 &
     if /sbin/ifconfig "$dev" 2>/dev/null | grep -q 'inet6 2'; then
       /usr/bin/curl -6 -k -sS --max-time 1.5 -I https://[2606:4700:4700::1111] >/dev/null 2>&1 &
     fi
@@ -2971,7 +3034,7 @@ run_self_tests() {
   local pass=0 fail=0 total=0
   local tmp_prefs orig_down orig_up orig_shape orig_wifi orig_over
   local detected htype dev svc ip wdev cur_mtu cur_mss cur_v6mss cur_dack cur_l4s cur_ecn cur_bgq
-  local pf_parse_out sounio_rc macstudio_rc
+  local pf_parse_out _companion _companion_rc
 
   refresh_hardware_port_cache
 
@@ -3043,9 +3106,9 @@ EOF
     "grep -q '^nat on en0 ' /etc/pf.conf && grep -q '^nat on en7 ' /etc/pf.conf && grep -q '^nat on en17 ' /etc/pf.conf"
   assert_ok "Generated PF anchor file ($PF_CONF_FILE) passes pfctl -vnf syntax check" \
     "[[ -f \"\$PF_CONF_FILE\" ]] && /sbin/pfctl -vnf \"\$PF_CONF_FILE\" >/dev/null 2>&1"
-  if [[ -x /usr/local/bin/sounio-tether-share ]]; then
+  if [[ -n "${SHARE_HELPER_BIN:-}" && -x "$SHARE_HELPER_BIN" ]]; then
     assert_ok "site-local share helper preserves the com.apple/tether_optimize anchor on PF reload" \
-      "grep -q 'com.apple/tether_optimize' /usr/local/bin/sounio-tether-share"
+      "grep -q 'com.apple/tether_optimize' \"\$SHARE_HELPER_BIN\""
   fi
 
   # Group D: LaunchDaemon Health & Binary Ownership Security
@@ -3062,12 +3125,15 @@ EOF
     "[[ \"\$(stat -f '%Su:%Sg:%Lp' \"\$SCRIPT_PATH\" 2>/dev/null)\" == \"root:wheel:755\" ]]"
   assert_ok "Lean 4 spec $LEAN_SPEC_FILE is owned by root:wheel (mode 644)" \
     "[[ \"\$(stat -f '%Su:%Sg:%Lp' \"\$LEAN_SPEC_FILE\" 2>/dev/null)\" == \"root:wheel:644\" ]]"
-  sounio_rc=$(launchctl print system/com.sounio.tether-share 2>/dev/null | awk -F'= ' '/last exit code/{print $2}' | tr -d '[:space:]')
-  assert_ok "LaunchDaemon com.sounio.tether-share has last exit code = 0" \
-    "[[ \"\${sounio_rc:-0}\" == \"0\" ]]"
-  macstudio_rc=$(launchctl print system/com.getjai.macstudio-cellular 2>/dev/null | awk -F'= ' '/last exit code/{print $2}' | tr -d '[:space:]')
-  assert_ok "LaunchDaemon com.getjai.macstudio-cellular has last exit code = 0" \
-    "[[ \"\${macstudio_rc:-0}\" == \"0\" ]]"
+  # Site-local companion LaunchDaemons (configured in topology.local.conf).
+  # Skipped when none are configured or a configured one is absent, so the
+  # suite no longer crashes on machines without the author's private services.
+  for _companion in ${COMPANION_DAEMONS:-}; do
+    launchctl print "system/${_companion}" >/dev/null 2>&1 || continue
+    _companion_rc=$(launchctl print "system/${_companion}" 2>/dev/null | awk -F'= ' '/last exit code/{print $2}' | tr -d '[:space:]' || true)
+    assert_ok "LaunchDaemon ${_companion} has last exit code = 0" \
+      "[[ \"\${_companion_rc:-0}\" == \"0\" ]]"
+  done
   assert_ok "Topbar widget app (${MENUBAR_APP}) is running" \
     "[[ -x \"${MENUBAR_APP}/Contents/MacOS/tether-menubar\" ]] && pgrep -x tether-menubar >/dev/null 2>&1"
   assert_ok "Topbar LaunchAgent (com.josaum.tether-menubar) has RunAtLoad & KeepAlive enabled" \
@@ -3083,7 +3149,7 @@ EOF
   assert_ok "Fast event-driven IPC sync (wait_for_daemon_sync) & zero orphan audit dumpcap" \
     "grep -q 'state_ts >= prefs_ts' \"\$SCRIPT_PATH\" && ! pgrep -f \"dumpcap.*\${LAST_PCAP_FILE}\" >/dev/null 2>&1"
   assert_ok "Attached-only USB service guard (iface_exists + service_for_device) skips unplugged & shadow USB stalls" \
-    "grep -q 'for dev in en7 en17 en9; do' \"\$SCRIPT_PATH\" && grep -q 'iface_exists \"\$dev\" || continue' \"\$SCRIPT_PATH\""
+    "grep -q 'for dev in \$USB_HOTSPOT_IFACES \$HOME_LAN_IFACE; do' \"\$SCRIPT_PATH\" && grep -q 'iface_exists \"\$dev\" || continue' \"\$SCRIPT_PATH\""
   local t_proxy_s t_proxy_e
   t_proxy_s=$(date +%s)
   sanitize_dead_system_proxies
@@ -3159,6 +3225,20 @@ EOF
   assert_ok "Portable product packaging (v${VERSION}, resolve_user_home, installer & web workbench) ready" \
     "[[ -n \"\$VERSION\" && \"\$VERSION\" != *[!0-9.]* && -d \"\$TETHER_USER_HOME\" && -f \"\$WEB_WORKBENCH_FILE\" ]]"
   local pf_test_tmp="/tmp/tether-pf-selftest.$$.conf" pf_hs_tmp="/tmp/tether-pf-hs-selftest.$$.conf"
+  local pf_wl_tmp="/tmp/tether-wl-selftest.$$.conf" _wl_save="$WATCHLIST_FILE"
+  # Drive the watchlist emitter from a fixed RFC 5737 (TEST-NET) example list, not
+  # the operator's real one: portable (passes on any host) and free of real addresses.
+  cat > "$pf_wl_tmp" <<'WL'
+198.51.100.195
+198.51.100.156
+198.51.100.126
+198.51.100.140
+198.51.100.152
+203.0.113.169 in udp
+203.0.113.169 in tcp syn
+203.0.113.169 in icmp
+WL
+  WATCHLIST_FILE="$pf_wl_tmp"
   emit_common_pf_tail 1332 > "$pf_test_tmp"
   {
     echo "scrub on en0 inet all max-mss ${HOTSPOT_MSS}"
@@ -3175,9 +3255,10 @@ EOF
       for (i = 1; i <= nf; i++) print flt[i]
     }
   ' > "$pf_hs_tmp"
+  WATCHLIST_FILE="$_wl_save"
   assert_ok "Home & Hotspot+Dummynet PF tails pass pfctl -nf & emit bidirectional watchlist (.126/.140/.152/.156/.195) + one-way .169 + feth* all-SYN + utun* port list" \
-    "/sbin/pfctl -o none -nf \"\$pf_test_tmp\" >/dev/null 2>&1 && /sbin/pfctl -o none -nf \"\$pf_hs_tmp\" >/dev/null 2>&1 && grep -q 'block drop in quick inet from { 192\.168\.3\.195, 192\.168\.3\.156, 192\.168\.3\.126, 192\.168\.3\.140, 192\.168\.3\.152 } to any' \"\$pf_test_tmp\" && grep -q 'block drop out quick inet from any to { 192\.168\.3\.195, 192\.168\.3\.156, 192\.168\.3\.126, 192\.168\.3\.140, 192\.168\.3\.152 }' \"\$pf_test_tmp\" && grep -q '^block drop in quick inet proto udp from 192\.168\.3\.169 to any$' \"\$pf_test_tmp\" && grep -q '^block drop in quick inet proto tcp from 192\.168\.3\.169 to any flags S/SA$' \"\$pf_test_tmp\" && grep -q '^block drop in quick inet proto icmp from 192\.168\.3\.169 to any icmp-type echoreq$' \"\$pf_test_tmp\" && ! grep -q '^block drop in quick inet from 192\.168\.3\.169 to any$' \"\$pf_test_tmp\" && ( ! iface_exists feth110 || grep -q '^block drop in quick on feth110 proto tcp from any to any flags S/SA$' \"\$pf_test_tmp\" ) && ( ! iface_exists feth5110 || grep -q '^block drop in quick on feth5110 proto tcp from any to any flags S/SA$' \"\$pf_test_tmp\" ) && ( ! iface_exists utun14 || grep -q '^block drop in quick on utun14 proto tcp from any to any port {' \"\$pf_test_tmp\" ) && ! grep -q 'on en0 proto tcp' \"\$pf_test_tmp\" && grep -q '5353' \"\$pf_test_tmp\" && grep -q '7100' \"\$pf_test_tmp\""
-  rm -f "$pf_test_tmp" "$pf_hs_tmp"
+    "/sbin/pfctl -o none -nf \"\$pf_test_tmp\" >/dev/null 2>&1 && /sbin/pfctl -o none -nf \"\$pf_hs_tmp\" >/dev/null 2>&1 && grep -q 'block drop in quick inet from { 198\.51\.100\.195, 198\.51\.100\.156, 198\.51\.100\.126, 198\.51\.100\.140, 198\.51\.100\.152 } to any' \"\$pf_test_tmp\" && grep -q 'block drop out quick inet from any to { 198\.51\.100\.195, 198\.51\.100\.156, 198\.51\.100\.126, 198\.51\.100\.140, 198\.51\.100\.152 }' \"\$pf_test_tmp\" && grep -q '^block drop in quick inet proto udp from 203\.0\.113\.169 to any$' \"\$pf_test_tmp\" && grep -q '^block drop in quick inet proto tcp from 203\.0\.113\.169 to any flags S/SA$' \"\$pf_test_tmp\" && grep -q '^block drop in quick inet proto icmp from 203\.0\.113\.169 to any icmp-type echoreq$' \"\$pf_test_tmp\" && ! grep -q '^block drop in quick inet from 203\.0\.113\.169 to any$' \"\$pf_test_tmp\" && ( ! iface_exists feth110 || grep -q '^block drop in quick on feth110 proto tcp from any to any flags S/SA$' \"\$pf_test_tmp\" ) && ( ! iface_exists feth5110 || grep -q '^block drop in quick on feth5110 proto tcp from any to any flags S/SA$' \"\$pf_test_tmp\" ) && ( ! iface_exists utun14 || grep -q '^block drop in quick on utun14 proto tcp from any to any port {' \"\$pf_test_tmp\" ) && ! grep -q 'on en0 proto tcp' \"\$pf_test_tmp\" && grep -q '5353' \"\$pf_test_tmp\" && grep -q '7100' \"\$pf_test_tmp\""
+  rm -f "$pf_test_tmp" "$pf_hs_tmp" "$pf_wl_tmp"
   assert_ok "Wireshark Lua post-dissector registers tether.security.severity & tether.tailscale.disco fields" \
     "tshark -G fields 2>/dev/null | grep -q 'tether.security.severity' && tshark -G fields 2>/dev/null | grep -q 'tether.tailscale.disco'"
 
@@ -3236,13 +3317,13 @@ EOF
       "/sbin/ifconfig awdl0 2>/dev/null | head -1 | grep -qw 'UP'"
     if [[ "$hdev_t" == "en9" ]]; then
       assert_ok "Active Wired Home LAN (en9) suppresses rogue 192.168.2.1 alias & bootpd DHCP server" \
-        "! /sbin/ifconfig en9 2>/dev/null | grep -q 'inet 192\.168\.2\.1 ' && ! /usr/bin/pgrep -x bootpd >/dev/null 2>&1"
+        "! /sbin/ifconfig "$HOME_LAN_IFACE" 2>/dev/null | grep -q 'inet 192\.168\.2\.1 ' && ! /usr/bin/pgrep -x bootpd >/dev/null 2>&1"
       assert_ok "Active Wired Home LAN (en9) has PF scrub max-mss $HOME_WIFI_MSS / $HOME_WIFI_V6MSS rules" \
         "grep -q 'scrub on en9 inet all max-mss 1452' \"\$SHAPER_STATE_FILE\" 2>/dev/null"
     else
       if iface_exists en9; then
         assert_ok "Attached en9 LAN interface is clean (upstream LAN without rogue bootpd or downstream 192.168.2.1)" \
-          "/sbin/ifconfig en9 2>/dev/null | grep -qE 'inet (192\.168\.2\.1|192\.168\.15\.)' && ! /usr/bin/pgrep -x bootpd >/dev/null 2>&1"
+          "/sbin/ifconfig "$HOME_LAN_IFACE" 2>/dev/null | grep -q 'inet 192\.168\.2\.1' && ! /usr/bin/pgrep -x bootpd >/dev/null 2>&1"
       else
         assert_ok "Unplugged en9 USB LAN dongle cleanly detached & default route on Home Wi-Fi ($wdev)" \
           "! iface_exists en9 && [[ \"\$(default_route_device)\" == \"\$wdev\" ]]"
