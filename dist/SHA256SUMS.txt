@@ -1,2 +1,2 @@
-9f36e6f4baa8280ec4454f6947476cdd4e4bd84b553852db966027392b9a9b70  TetherOptimize-1.1.7-macos-arm64.pkg
-fd6531d2d28dae19c29fb9aa3f562a92862814806757681c53c366af122602db  TetherOptimize-1.1.7-macos-arm64.tar.gz
+d57328caf23ef74a7f8409bafdb1f65d14647ab63af2dc592832a53cfb7310fc  TetherOptimize-1.1.7-macos-arm64.pkg
+4cac89dfcabe9006b4a3ab680195e05a8a6e00e6e1381a14cfc1c036adffa837  TetherOptimize-1.1.7-macos-arm64.tar.gz

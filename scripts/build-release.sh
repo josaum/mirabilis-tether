@@ -29,6 +29,7 @@ cp -R "${REPO_ROOT}/scripts/"* "${PKG_ROOT}/usr/local/share/tether-optimize/scri
 cp -R "${REPO_ROOT}/web/"* "${PKG_ROOT}/usr/local/share/tether-optimize/web/"
 cp -R "${REPO_ROOT}/config/watchlist.conf" "${PKG_ROOT}/usr/local/share/tether-optimize/config/"
 cp -R "${REPO_ROOT}/config/peers.example.lua" "${PKG_ROOT}/usr/local/share/tether-optimize/config/"
+cp -R "${REPO_ROOT}/config/topology.conf.example" "${PKG_ROOT}/usr/local/share/tether-optimize/config/"
 [[ -d "${REPO_ROOT}/paper" ]] && cp -R "${REPO_ROOT}/paper/"* "${PKG_ROOT}/usr/local/share/tether-optimize/paper/"
 [[ -f "${REPO_ROOT}/README.md" ]] && cp "${REPO_ROOT}/README.md" "${PKG_ROOT}/usr/local/share/tether-optimize/README.md"
 [[ -f "${REPO_ROOT}/Makefile" ]] && cp "${REPO_ROOT}/Makefile" "${PKG_ROOT}/usr/local/share/tether-optimize/Makefile"
